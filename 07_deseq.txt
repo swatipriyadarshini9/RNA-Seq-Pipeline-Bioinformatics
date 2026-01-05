@@ -1,0 +1,195 @@
+﻿
+```name=08_deseq2.R
+#!/usr/bin/env Rscript
+# DESeq2 analysis for featureCounts output
+# Usage:
+#   Rscript 08_deseq2.R [counts_file] [samples_tsv] [outdir]
+# Defaults:
+#   counts_file = "counts/counts_refseq.txt"
+#   samples_tsv  = "scripts/08_samples.tsv"
+#   outdir       = "results/deseq2"
+#
+# The samples TSV must have three columns (tab-separated, header):
+#   sampleName    colname                                  condition
+#   SRR554397     SRR554397_treated_sorted.bam            treated
+#   ...
+#
+# The "colname" must match the column header(s) in the featureCounts results file.
+
+args <- commandArgs(trailingOnly = TRUE)
+counts_file <- if (length(args) >= 1) args[1] else "counts/counts_refseq.txt"
+samples_file <- if (length(args) >= 2) args[2] else "scripts/08_samples.tsv"
+outdir <- if (length(args) >= 3) args[3] else "results/deseq2"
+
+dir.create(outdir, recursive = TRUE, showWarnings = FALSE)
+
+# ---- Load / install packages ----
+install_if_missing <- function(pkgs, bioc = FALSE) {
+  for (p in pkgs) {
+    if (!suppressWarnings(require(p, character.only = TRUE))) {
+      if (bioc) {
+        if (!suppressWarnings(requireNamespace("BiocManager", quietly = TRUE))) {
+          install.packages("BiocManager", repos = "https://cloud.r-project.org")
+        }
+        BiocManager::install(p, ask = FALSE, update = FALSE)
+      } else {
+        install.packages(p, repos = "https://cloud.r-project.org")
+      }
+      library(p, character.only = TRUE)
+    }
+  }
+}
+
+# CRAN packages
+install_if_missing(c("data.table", "ggplot2", "pheatmap", "RColorBrewer"))
+
+# Bioconductor packages
+if (!suppressWarnings(require("DESeq2", quietly = TRUE))) {
+  if (!suppressWarnings(requireNamespace("BiocManager", quietly = TRUE))) {
+    install.packages("BiocManager", repos = "https://cloud.r-project.org")
+  }
+  BiocManager::install("DESeq2", ask = FALSE, update = FALSE)
+}
+library(DESeq2)
+
+# ---- Read counts (featureCounts format) ----
+message("Reading counts from: ", counts_file)
+fc <- read.table(counts_file, header = TRUE, sep = "\t", comment.char = "#", stringsAsFactors = FALSE, check.names = FALSE)
+
+# featureCounts produces annotation columns (Geneid, Chr, Start, End, Strand, Length) then samples
+if (ncol(fc) < 7) stop("Unexpected featureCounts format (need at least 7 columns).")
+countmat <- as.matrix(fc[, 7:ncol(fc)])
+rownames(countmat) <- fc$Geneid
+mode(countmat) <- "integer"
+
+# ---- Read sample table and build colData ----
+message("Reading samples from: ", samples_file)
+samples <- read.table(samples_file, header = TRUE, sep = "\t", stringsAsFactors = FALSE, check.names = FALSE)
+
+if (!all(c("sampleName", "colname", "condition") %in% colnames(samples))) {
+  stop("samples TSV must contain headers: sampleName, colname, condition")
+}
+
+# Match columns in count matrix to sample table colname
+count_cols <- colnames(countmat)
+# Ensure exact matches
+if (!all(samples$colname %in% count_cols)) {
+  missing_cols <- samples$colname[!samples$colname %in% count_cols]
+  stop("The following colname values from samples TSV are not found in counts columns:\n",
+       paste(missing_cols, collapse = ", "))
+}
+
+# Order colData to match count columns
+samples_ordered <- samples[match(count_cols, samples$colname), , drop = FALSE]
+# If some columns in countmat are not in samples, they will be NA; handle by subsetting to present samples
+if (any(is.na(samples_ordered$colname))) {
+  # keep only columns that have mapping
+  keep_idx <- which(!is.na(samples_ordered$colname))
+  countmat <- countmat[, keep_idx, drop = FALSE]
+  samples_ordered <- samples_ordered[keep_idx, , drop = FALSE]
+}
+
+coldata <- data.frame(row.names = samples_ordered$colname,
+                      sampleName = samples_ordered$sampleName,
+                      condition = factor(samples_ordered$condition, levels = unique(samples_ordered$condition)),
+                      stringsAsFactors = FALSE)
+
+# ---- Create DESeqDataSet and run DESeq ----
+dds <- DESeqDataSetFromMatrix(countData = countmat,
+                              colData = coldata,
+                              design = ~ condition)
+
+# Pre-filtering: remove rows with very low counts
+keep <- rowSums(counts(dds)) >= 10
+dds <- dds[keep, ]
+
+dds <- DESeq(dds)
+
+# ---- Results: specify contrast (treated vs control) ----
+# Determine factor levels for condition
+conds <- levels(coldata$condition)
+if (length(conds) != 2) {
+  message("Warning: expected 2 conditions but found: ", paste(conds, collapse = ", "))
+}
+# Use alphabetical fallback if needed
+if ("treated" %in% conds && "control" %in% conds) {
+  contrast <- c("condition", "treated", "control")
+} else {
+  contrast <- c("condition", conds[1], conds[2])
+}
+
+res <- results(dds, contrast = contrast)
+res <- lfcShrink(dds, coef = 2, res = res) # coef=2 corresponds to condition_treated_vs_control in typical designs; lfcShrink with default if available
+
+resOrdered <- res[order(res$padj), ]
+resDF <- as.data.frame(resOrdered)
+resDF$Geneid <- rownames(resDF)
+
+# ---- Write outputs ----
+write.csv(resDF, file = file.path(outdir, "deseq2_results.csv"), row.names = FALSE)
+message("Wrote DESeq2 results to ", file.path(outdir, "deseq2_results.csv"))
+
+# Normalized counts
+norm_counts <- counts(dds, normalized = TRUE)
+write.csv(as.data.frame(norm_counts), file = file.path(outdir, "normalized_counts.csv"), row.names = TRUE)
+
+# rlog transform for visualization
+rld <- tryCatch(rlog(dds, blind = FALSE), error = function(e) vst(dds, blind = FALSE))
+saveRDS(rld, file = file.path(outdir, "rld.rds"))
+
+# ---- Plots ----
+library(ggplot2)
+library(pheatmap)
+library(RColorBrewer)
+
+# PCA
+pcaData <- plotPCA(rld, intgroup = "condition", returnData = TRUE)
+percentVar <- round(100 * attr(pcaData, "percentVar"))
+p <- ggplot(pcaData, aes(PC1, PC2, color = condition)) +
+  geom_point(size = 3) +
+  xlab(paste0("PC1: ", percentVar[1], "% variance")) +
+  ylab(paste0("PC2: ", percentVar[2], "% variance")) +
+  theme_minimal() +
+  ggtitle("PCA of rlog-transformed counts")
+ggsave(filename = file.path(outdir, "PCA_rlog.png"), plot = p, width = 6, height = 5, dpi = 150)
+
+# MA plot
+png(filename = file.path(outdir, "MA_plot.png"), width = 800, height = 600)
+plotMA(res, main = paste("MA plot:", contrast[2], "vs", contrast[3]), ylim = c(-5, 5))
+dev.off()
+
+# Volcano plot (basic ggplot)
+resDF$negLog10Padj <- -log10(resDF$padj + 1e-300)
+resDF$reg <- "NS"
+resDF$reg[resDF$padj < 0.05 & resDF$log2FoldChange > 0] <- "Up"
+resDF$reg[resDF$padj < 0.05 & resDF$log2FoldChange < 0] <- "Down"
+
+v <- ggplot(resDF, aes(x = log2FoldChange, y = negLog10Padj, color = reg)) +
+  geom_point(alpha = 0.6, size = 1) +
+  scale_color_manual(values = c("Down" = "blue", "NS" = "grey70", "Up" = "red")) +
+  theme_minimal() +
+  xlab("log2 Fold Change") +
+  ylab("-log10 adjusted p-value") +
+  ggtitle("Volcano plot")
+ggsave(filename = file.path(outdir, "volcano.png"), plot = v, width = 6, height = 5, dpi = 150)
+
+# Heatmap of top variable genes
+rv <- apply(assay(rld), 1, var)
+topGenes <- head(order(rv, decreasing = TRUE), 50)
+mat <- assay(rld)[topGenes, ]
+mat <- mat - rowMeans(mat)
+anno <- as.data.frame(colData(rld)[, "condition", drop = FALSE])
+rownames(anno) <- colnames(mat)
+cols <- colorRampPalette(rev(brewer.pal(9, "RdYlBu")))(255)
+pheatmap(mat, annotation_col = anno, show_rownames = FALSE, filename = file.path(outdir, "heatmap_top50.png"), color = cols)
+
+# Summary statistics
+sum_up <- sum(res$padj < 0.05 & res$log2FoldChange > 0, na.rm = TRUE)
+sum_down <- sum(res$padj < 0.05 & res$log2FoldChange < 0, na.rm = TRUE)
+message("Differential expression summary (padj < 0.05): Up = ", sum_up, ", Down = ", sum_down)
+
+# Save R objects
+saveRDS(dds, file = file.path(outdir, "dds.rds"))
+saveRDS(res, file = file.path(outdir, "results_DESeq2_object.rds"))
+
+message("All outputs written to: ", normalizePath(outdir))
