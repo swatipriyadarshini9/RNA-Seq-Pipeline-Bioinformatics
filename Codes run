@@ -1,4 +1,7 @@
 #A.Data Retrieval: Download the raw SRA files into your dedicated folder.
+
+sudo apt install sra-toolkit
+sudo apt install wget
 cd ~
 mkdir RNAseq_DEseq
 cd RNAseq_DEseq
@@ -16,12 +19,22 @@ done
 
 #C.Initial Quality Control: Run FastQC to check the quality of your raw reads.
 
+sudo apt install fastqc
 fastqc *.fastq
 
 #D.Read Trimming: Use Trimmomatic to remove adapters and low-quality bases. 
 #(Note: Ensure the path to your .fa adapter file is correct for your system).
+#Create trimmomatic environment
+#wget conda link
+#mkdir miniconda3
+#cd miniconda3/bin
+conda create -n trimmomatic
+
 # Activate your environment
 conda activate trimmomatic
+conda install bioconda::trimmomatic
+conda env list
+which trimmomatic
 
 for srr in SRR554397 SRR554398 SRR554401 SRR554402; do
   trimmomatic SE -threads 8 -phred33 \
@@ -32,6 +45,7 @@ done
 
 #E.Genome Indexing: Download and prepare the reference genome. (Using the full genomic .fna file is best for alignment).
 
+sudo apt install hisat2
 wget https://ftp.ncbi.nlm.nih.gov/genomes/all/GCF/000/001/405/GCF_000001405.40_GRCh38.p14/GCF_000001405.40_GRCh38.p14_genomic.fna.gz
 gunzip GCF_000001405.40_GRCh38.p14_genomic.fna.gz
 hisat2-build GCF_000001405.40_GRCh38.p14_genomic.fna human_index
@@ -44,6 +58,7 @@ done
 
 #G.SAM to BAM Conversion and Sorting: Convert the human-readable SAM files into compressed, sorted BAM files for downstream tools.
 #Treated Samples
+sudo apt install samtools
 samtools view -bS SRR554397.sam | samtools sort -o SRR554397_treated_sorted.bam
 samtools view -bS SRR554398.sam | samtools sort -o SRR554398_treated_sorted.bam
 samtools index SRR554397_treated_sorted.bam
@@ -57,6 +72,7 @@ samtools index SRR554402_control_sorted.bam
 
 #H.Count: Generate the final count matrix using the genomic GTF file.
 # Download GTF if not already present
+sudo apt install subread
 wget https://ftp.ncbi.nlm.nih.gov/genomes/all/GCF/000/001/405/GCF_000001405.40_GRCh38.p14/GCF_000001405.40_GRCh38.p14_genomic.gtf.gz
 gunzip GCF_000001405.40_GRCh38.p14_genomic.gtf.gz
 featureCounts -a GCF_000001405.40_GRCh38.p14_genomic.gtf \
