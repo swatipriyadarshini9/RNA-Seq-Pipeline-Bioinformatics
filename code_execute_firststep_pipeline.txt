@@ -1,0 +1,7 @@
+chmod +x scripts/*.sh
+scripts/01_prefetch_fastq_fastqc.sh
+scripts/02_trimmomatic.sh
+scripts/03_download_ref_build_index.sh
+scripts/04_align.sh
+scripts/05_samtools_sort.sh
+scripts/06_featurecounts.sh
