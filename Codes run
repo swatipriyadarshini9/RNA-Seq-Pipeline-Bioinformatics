@@ -25,8 +25,7 @@ conda activate trimmomatic
 
 for srr in SRR554397 SRR554398 SRR554401 SRR554402; do
   trimmomatic SE -threads 8 -phred33 \
-  ${srr}_1.fastq \
-  ${srr}_trimmed.fastq \
+  ${srr}_1.fastq ${srr}_trimmed.fastq \
   ILLUMINACLIP:/home/swati/miniconda3/envs/trimmomatic/share/trimmomatic-0.40-0/adapters/TruSeq3-SE.fa:2:30:10 \
   LEADING:3 TRAILING:3 SLIDINGWINDOW:4:20 MINLEN:36
 done
