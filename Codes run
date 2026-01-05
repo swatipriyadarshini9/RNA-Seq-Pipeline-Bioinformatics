@@ -1,0 +1,132 @@
+#A.Data Retrieval: Download the raw SRA files into your dedicated folder.
+cd ~
+mkdir RNAseq_DEseq
+cd RNAseq_DEseq
+mkdir sra fastq
+cd sra 
+cd ~/RNAseq_DEseq/sra
+prefetch SRR554397 SRR554398 SRR554401 SRR554402
+
+#B.Format Conversion: Convert the SRA files into single-end FASTQ files.
+
+cd ../fastq
+for srr in SRR554397 SRR554398 SRR554401 SRR554402; do
+  fastq-dump --split-files ../sra/$srr
+done
+
+#C.Initial Quality Control: Run FastQC to check the quality of your raw reads.
+
+fastqc *.fastq
+
+#D.Read Trimming: Use Trimmomatic to remove adapters and low-quality bases. 
+#(Note: Ensure the path to your .fa adapter file is correct for your system).
+# Activate your environment
+conda activate trimmomatic
+
+for srr in SRR554397 SRR554398 SRR554401 SRR554402; do
+  trimmomatic SE -threads 8 -phred33 \
+  ${srr}_1.fastq \
+  ${srr}_trimmed.fastq \
+  ILLUMINACLIP:/home/swati/miniconda3/envs/trimmomatic/share/trimmomatic-0.40-0/adapters/TruSeq3-SE.fa:2:30:10 \
+  LEADING:3 TRAILING:3 SLIDINGWINDOW:4:20 MINLEN:36
+done
+
+#E.Genome Indexing: Download and prepare the reference genome. (Using the full genomic .fna file is best for alignment).
+
+wget https://ftp.ncbi.nlm.nih.gov/genomes/all/GCF/000/001/405/GCF_000001405.40_GRCh38.p14/GCF_000001405.40_GRCh38.p14_genomic.fna.gz
+gunzip GCF_000001405.40_GRCh38.p14_genomic.fna.gz
+hisat2-build GCF_000001405.40_GRCh38.p14_genomic.fna human_index
+
+#F.Alignment: Align the trimmed reads to the reference index.
+
+for srr in SRR554397 SRR554398 SRR554401 SRR554402; do
+  hisat2 -p 8 -x human_index -U ${srr}_trimmed.fastq -S ${srr}.sam
+done
+
+#G.SAM to BAM Conversion and Sorting: Convert the human-readable SAM files into compressed, sorted BAM files for downstream tools.
+#Treated Samples
+samtools view -bS SRR554397.sam | samtools sort -o SRR554397_treated_sorted.bam
+samtools view -bS SRR554398.sam | samtools sort -o SRR554398_treated_sorted.bam
+samtools index SRR554397_treated_sorted.bam
+samtools index SRR554398_treated_sorted.bam
+
+# Control Samples
+samtools view -bS SRR554401.sam | samtools sort -o SRR554401_control_sorted.bam
+samtools view -bS SRR554402.sam | samtools sort -o SRR554402_control_sorted.bam
+samtools index SRR554401_control_sorted.bam
+samtools index SRR554402_control_sorted.bam
+
+#H.Count: Generate the final count matrix using the genomic GTF file.
+# Download GTF if not already present
+wget https://ftp.ncbi.nlm.nih.gov/genomes/all/GCF/000/001/405/GCF_000001405.40_GRCh38.p14/GCF_000001405.40_GRCh38.p14_genomic.gtf.gz
+gunzip GCF_000001405.40_GRCh38.p14_genomic.gtf.gz
+featureCounts -a GCF_000001405.40_GRCh38.p14_genomic.gtf \
+  -t exon -g gene_id \
+  -o counts_refseq.txt \
+  SRR554397_treated_sorted.bam SRR554398_treated_sorted.bam \
+  SRR554401_control_sorted.bam SRR554402_control_sorted.bam
+
+#I.DEseq: Differential expression analysis of RNA-seq data.
+#Update package list
+#Install R and development libraries
+sudo apt update
+sudo apt install r-base r-base-dev libxml2-dev libcurl4-openssl-dev libssl-dev 
+
+#Type R in terminal to run or use q() to quit R
+#Inside R console run
+if (!require("BiocManager", quietly = TRUE)) install.packages("BiocManager")
+BiocManager::install(c("DESeq2", "EnhancedVolcano"))
+q("no")
+
+#Create a file using text editor:
+nano run_deseq.R
+
+library(DESeq2)
+library(EnhancedVolcano)
+
+countData = read.table("counts_refseq.txt", header=TRUE, row.names=1, skip=1)
+countData = countData[, 6:ncol(countData)]
+condition = factor(c("treated", "treated", "untreated", "untreated"))
+colData = data.frame(row.names=colnames(countData), condition=condition)
+
+dds = DESeqDataSetFromMatrix(countData = countData, colData = colData, design = ~ condition)
+dds = DESeq(dds)
+
+vsd = varianceStabilizingTransformation(dds, blind=FALSE)
+pdf("pca_plot.pdf")
+plotPCA(vsd, intgroup="condition")
+dev.off()
+
+res = results(dds)
+write.csv(as.data.frame(res), file="deseq_results.csv")
+
+if (require("EnhancedVolcano", quietly = TRUE)) {
+  pdf("volcano_plot.pdf")
+  print(EnhancedVolcano(res,
+                        lab = rownames(res),
+                        x = 'log2FoldChange',
+                        y = 'padj',
+                        pCutoff = 0.05,
+                        FCcutoff = 1.0))
+  dev.off()
+} else {
+  print("EnhancedVolcano not found. Results saved to CSV, but PDF not created.")
+}
+summary(res)
+
+#Ctrl+O, Click Enter, save and exit type: y (yes)
+#Once exited; run the code below on terminal
+Rscript run_deseq.R
+
+#Filter Genes based on padj<0.05 and log2foldchange <-1 and >1
+#We worked on a small dataset hence will use conditional formatting; filter DEGs (Upregulated; log2foldchange >1, Downregulated; log2foldchange <-1) in a separate sheet and upload each Gene in Panther, David, Enrich or g:Profiler. 
+#Eg: Use this gene list on g:Profiler database to find GO terms, and compare using g:Orth (gene orthology) with model organism eg: Mus musculus ; based on the purpose of your research.
+
+
+
+
+
+
+
+
+
