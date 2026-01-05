@@ -1,0 +1,15 @@
+Status	SRR554397_treated_sorted.bam	SRR554398_treated_sorted.bam	SRR554401_control_sorted.bam	SRR554402_control_sorted.bam
+Assigned	332801	346423	109788	131321
+Unassigned_Unmapped	3217626	3275140	5128139	5128105
+Unassigned_Read_Type	0	0	0	0
+Unassigned_Singleton	0	0	0	0
+Unassigned_MappingQuality	0	0	0	0
+Unassigned_Chimera	0	0	0	0
+Unassigned_FragmentLength	0	0	0	0
+Unassigned_Duplicate	0	0	0	0
+Unassigned_MultiMapping	813945	848355	1122900	1159203
+Unassigned_Secondary	0	0	0	0
+Unassigned_NonSplit	0	0	0	0
+Unassigned_NoFeatures	31860	32548	48013	49120
+Unassigned_Overlapping_Length	0	0	0	0
+Unassigned_Ambiguity	4338	4434	4115	4210
