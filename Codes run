@@ -91,13 +91,17 @@ sudo apt install r-base r-base-dev libxml2-dev libcurl4-openssl-dev libssl-dev
 #Inside R console run
 if (!require("BiocManager", quietly = TRUE)) install.packages("BiocManager")
 BiocManager::install(c("DESeq2", "EnhancedVolcano"))
+install.packages("ggpubr")
+install.packages("ggplot2")
 q("no")
 
 #Create a file using text editor:
-nano run_deseq.R
+nano run_deseq_final.R
 
 library(DESeq2)
 library(EnhancedVolcano)
+library(ggpubr)
+library(ggplot2)
 
 countData = read.table("counts_refseq.txt", header=TRUE, row.names=1, skip=1)
 countData = countData[, 6:ncol(countData)]
@@ -107,13 +111,16 @@ colData = data.frame(row.names=colnames(countData), condition=condition)
 dds = DESeqDataSetFromMatrix(countData = countData, colData = colData, design = ~ condition)
 dds = DESeq(dds)
 
-vsd = varianceStabilizingTransformation(dds, blind=FALSE)
-pdf("pca_plot.pdf")
-plotPCA(vsd, intgroup="condition")
-dev.off()
-
 res = results(dds)
 write.csv(as.data.frame(res), file="deseq_results.csv")
+
+vsd = varianceStabilizingTransformation(dds, blind=FALSE)
+pdf("pca_plot.pdf")
+plotPCA(vsd, intgroup = "condition") +
+  theme_minimal() +
+  ggtitle("PCA: Treated vs Control")
+
+dev.off()
 
 if (require("EnhancedVolcano", quietly = TRUE)) {
   pdf("volcano_plot.pdf")
@@ -127,11 +134,33 @@ if (require("EnhancedVolcano", quietly = TRUE)) {
 } else {
   print("EnhancedVolcano not found. Results saved to CSV, but PDF not created.")
 }
+
+pdf("03_dispersion_plot.pdf")
+plotDispEsts(dds)
+dev.off()
+
+#Incase pdf is corrupted can try with png
+#png("03_dispersion_plot.png", width = 1200, height = 1000, res = 150)
+#plotDispEsts(dds)
+#dev.off()
+
+top_gene = rownames(res)[which.min(res$padj)]
+gene_counts = plotCounts(dds, gene=top_gene, intgroup="condition", returnData=TRUE)
+
+pdf("04_top_gene_boxplot.pdf")
+print(ggboxplot(gene_counts, x = "condition", y = "count",
+                color = "condition", palette = "jco",
+                add = "jitter", 
+                title = paste("Top Significant Gene:", top_gene),
+                ylab = "Normalized Counts", xlab = "Group") +
+        stat_compare_means(method = "t.test"))
+dev.off()
+
 summary(res)
 
 #Ctrl+O, Click Enter, save and exit type: y (yes)
 #Once exited; run the code below on terminal
-Rscript run_deseq.R
+Rscript run_deseq_final.R
 
 #Filter Genes based on padj<0.05 and log2foldchange <-1 and >1
 #We worked on a small dataset hence will use conditional formatting; filter DEGs (Upregulated; log2foldchange >1, Downregulated; log2foldchange <-1) in a separate sheet and upload each Gene in Panther, David, Enrich or g:Profiler. 
