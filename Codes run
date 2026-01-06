@@ -135,19 +135,19 @@ if (require("EnhancedVolcano", quietly = TRUE)) {
   print("EnhancedVolcano not found. Results saved to CSV, but PDF not created.")
 }
 
-pdf("03_dispersion_plot.pdf")
+pdf("dispersion_plot.pdf")
 plotDispEsts(dds)
 dev.off()
 
 #Incase pdf is corrupted can try with png
-#png("03_dispersion_plot.png", width = 1200, height = 1000, res = 150)
+#png("dispersion_plot.png", width = 1200, height = 1000, res = 150)
 #plotDispEsts(dds)
 #dev.off()
 
 top_gene = rownames(res)[which.min(res$padj)]
 gene_counts = plotCounts(dds, gene=top_gene, intgroup="condition", returnData=TRUE)
 
-pdf("04_top_gene_boxplot.pdf")
+pdf("top_gene_boxplot.pdf")
 print(ggboxplot(gene_counts, x = "condition", y = "count",
                 color = "condition", palette = "jco",
                 add = "jitter", 
