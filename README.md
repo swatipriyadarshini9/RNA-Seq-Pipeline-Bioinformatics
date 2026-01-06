@@ -1,5 +1,5 @@
 # RNA-Seq-Pipeline-Bioinformatics-Mini-Project
-Minimal shell-based RNA-Seq processing pipeline. The repository contains a set of small, focused scripts that perform common steps from fetching FASTQ data through read counting.
+Minimal shell-based RNA-Seq processing pipeline. The repository contains a set of small, focused scripts that perform common steps from basic preprocessing, alignment and gene-level counting to differential expression analysis (DESeq2) or downstream enrichment.
 
 ## Contents
 - `scripts/01_prefetch_fastq_fastqc.sh` — download FASTQ (SRA/prefetch) and run FastQC
@@ -8,10 +8,11 @@ Minimal shell-based RNA-Seq processing pipeline. The repository contains a set o
 - `scripts/04_align.sh` — align reads to the reference (invoke chosen aligner)
 - `scripts/05_samtools_sort.sh` — sort and index alignments with `samtools`
 - `scripts/06_featurecounts.sh` — count reads per gene using `featureCounts` (Subread)
+-  run_deseq_final.R - Nano file to be run (DESeq)
 
 ## Prerequisites
 - A POSIX-compatible shell (bash).
-- Tools commonly used by the scripts (available via Bioconda): `sra-tools` (prefetch/fastq-dump), `fastqc`, `trimmomatic`, an aligner (e.g. `hisat2`/`star`/`bwa`), `samtools`, `subread` (featureCounts), and `openjdk` for Trimmomatic.
+- Tools commonly used by the scripts (available via Bioconda): `sra-tools` (prefetch/fastq-dump), `fastqc`, `trimmomatic`, an aligner (e.g. `hisat2`/`star`/`bwa`), `samtools`, `subread` (featureCounts), `openjdk` for Trimmomatic, and R and Bioconductor packages (DESeq2, EnhancedVolcano) for differential expression downstream.
 
 Example Conda install (optional):
 
@@ -38,10 +39,16 @@ chmod +x scripts/*.sh
 ./scripts/05_samtools_sort.sh
 ./scripts/06_featurecounts.sh
 ```
+3. Run your nano file on your terminal
+```bash 
+ run_deseq_final.R
+```
 
 Notes:
 - Scripts are intended as examples/workflow steps; adapt file paths, parameters, and tool choices to your data and cluster/environment.
 - Check each script for configurable variables (input lists, threads, paths) before running.
-
+- Graphs generated using DESeq include PCA and volcano plots. Based on current (2026) best practices, dispersion plots are now preferred.
+- For publication-quality visualization, a top-gene expression boxplot can be generated using ggpubr. The gene with the lowest adjusted p-value (padj) is taken for analysis; eg: H2AC18 in this miniproject.
+- Use Enrich and David for understanding gene expression data from the samples filtered in DESeq_filtered.csv 
 ---
 Created January 2026
