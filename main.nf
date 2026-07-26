@@ -13,8 +13,6 @@
  *   07 deseq2                 -> DESEQ2
  */
 
-nextflow.enable.dsl = 2
-
 include { PREFETCH_DUMP } from './modules/prefetch_dump.nf'
 include { FASTQC        } from './modules/fastqc.nf'
 include { TRIMMOMATIC   } from './modules/trimmomatic.nf'

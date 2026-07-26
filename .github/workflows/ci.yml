@@ -20,7 +20,7 @@ jobs:
       fail-fast: false
       matrix:
         NXF_VER:
-          - "latest-stable"
+          - "24.10.4"
           - "23.10.0"
     steps:
       - name: Check out repository
@@ -71,9 +71,11 @@ jobs:
 
       - name: Install Nextflow
         uses: nf-core/setup-nextflow@v2
+        with:
+          version: "24.10.4"
 
       - name: Config resolves (syntax check)
-        run: nextflow config . -profile test >/dev/null
+        run: nextflow config . -profile test
 
       - name: Check Nextflow scripts compile
         run: nextflow run . --help
