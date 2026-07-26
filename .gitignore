@@ -1,0 +1,21 @@
+# Nextflow
+.nextflow/
+.nextflow.log*
+work/
+results/
+results_test/
+*.pot
+
+# Reference / large data
+reference/
+*.sra
+*.fastq
+*.fastq.gz
+*.sam
+*.bam
+*.bai
+*.ht2
+
+# R
+.Rhistory
+.RData

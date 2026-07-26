@@ -1,54 +1,139 @@
-# RNA-Seq-Pipeline-Bioinformatics-Mini-Project
-Minimal shell-based RNA-Seq processing pipeline. The repository contains a set of small, focused scripts that perform common steps from basic preprocessing, alignment and gene-level counting to differential expression analysis (DESeq2) or downstream enrichment.
+# RNA-Seq → DESeq2 Pipeline (Nextflow)
 
-## Contents
-- `scripts/01_prefetch_fastq_fastqc.sh` — download FASTQ (SRA/prefetch) and run FastQC
-- `scripts/02_trimmomatic.sh` — trim adapters / low-quality bases with Trimmomatic
-- `scripts/03_download_ref_build_index.sh` — download reference and build index for aligner
-- `scripts/04_align.sh` — align reads to the reference (invoke chosen aligner)
-- `scripts/05_samtools_sort.sh` — sort and index alignments with `samtools`
-- `scripts/06_featurecounts.sh` — count reads per gene using `featureCounts` (Subread)
--  run_deseq_final.R - Nano file to be run (DESeq)
+A single-end RNA-Seq differential-expression pipeline. It downloads reads from
+SRA, performs QC and trimming, aligns to a reference genome, quantifies genes,
+and runs DESeq2 — all orchestrated by **Nextflow (DSL2)** and continuously
+tested with **GitHub Actions**.
 
-## Prerequisites
-- A POSIX-compatible shell (bash).
-- Tools commonly used by the scripts (available via Bioconda): `sra-tools` (prefetch/fastq-dump), `fastqc`, `trimmomatic`, an aligner (e.g. `hisat2`/`star`/`bwa`), `samtools`, `subread` (featureCounts), `openjdk` for Trimmomatic, and R and Bioconductor packages (DESeq2, EnhancedVolcano) for differential expression downstream.
+The original step-by-step shell scripts (`01_*.sh` … `06_featurecounts.sh`,
+`run_deseq_final.R`) are kept in the repo for reference; the Nextflow workflow
+reproduces exactly those steps in a reproducible, parallel, container-based way.
 
-Example Conda install (optional):
+## Workflow
+
+```
+samplesheet.csv
+      │
+      ▼
+PREFETCH_DUMP ─► FASTQC
+      │
+      ▼
+ TRIMMOMATIC        BUILD_INDEX (genome FASTA → HISAT2 index)
+      │                   │
+      └──────► HISAT2_ALIGN ◄─┘
+                   │
+                   ▼
+             SAMTOOLS_SORT
+                   │
+                   ▼
+             FEATURECOUNTS  (+ genome GTF)
+                   │
+                   ▼
+                DESEQ2  → results CSV + PCA / volcano / dispersion / top-gene plots
+```
+
+| Step | Module | Tool |
+|------|--------|------|
+| Download FASTQ | `modules/prefetch_dump.nf` | sra-tools |
+| Quality control | `modules/fastqc.nf` | FastQC |
+| Trimming | `modules/trimmomatic.nf` | Trimmomatic |
+| Build index | `modules/build_index.nf` | HISAT2 |
+| Align | `modules/align.nf` | HISAT2 |
+| Sort/index | `modules/samtools_sort.nf` | samtools |
+| Gene counts | `modules/featurecounts.nf` | Subread featureCounts |
+| Diff. expression | `modules/deseq2.nf` + `bin/deseq2.R` | DESeq2 |
+
+## Requirements
+
+- [Nextflow](https://www.nextflow.io/) `>=23.04`
+- One container/environment backend: **Docker**, **Singularity**, or **Conda**
+
+Nextflow pulls every tool automatically as a Biocontainer (or Conda package),
+so nothing else needs to be installed by hand.
+
+## Quick start
 
 ```bash
-conda create -n rnaseq -c conda-forge -c bioconda \
-  sra-tools fastqc trimmomatic hisat2 samtools subread openjdk
-conda activate rnaseq
+# Docker (recommended)
+nextflow run . -profile docker --samplesheet assets/samplesheet.csv
+
+# Singularity (HPC)
+nextflow run . -profile singularity
+
+# Conda
+nextflow run . -profile conda
 ```
 
-## Usage
-1. Make scripts executable:
+Show all options:
 
 ```bash
-chmod +x scripts/*.sh
+nextflow run . --help
 ```
 
-2. Inspect each script's header/comments for required inputs (sample lists, reference paths, output dirs). Run the scripts in the numbered order:
+## Input samplesheet
+
+A CSV with three columns (see `assets/samplesheet.csv`):
+
+```csv
+sample,srr,condition
+SRR554397,SRR554397,treated
+SRR554398,SRR554398,treated
+SRR554401,SRR554401,untreated
+SRR554402,SRR554402,untreated
+```
+
+- `sample` — unique sample id used to name all outputs
+- `srr` — SRA run accession to prefetch
+- `condition` — group label used by DESeq2 (e.g. `treated` / `untreated`)
+
+## Key parameters
+
+| Parameter | Default | Description |
+|-----------|---------|-------------|
+| `--samplesheet` | `assets/samplesheet.csv` | Input CSV |
+| `--genome_fasta_url` | GRCh38.p14 RefSeq FASTA | Reference genome (`.fna.gz`) |
+| `--genome_gtf_url` | GRCh38.p14 RefSeq GTF | Annotation (`.gtf.gz`) |
+| `--reference_level` | `untreated` | Baseline level for the DESeq2 contrast |
+| `--adapters` | `TruSeq3-SE` | Built-in Trimmomatic adapter set |
+| `--outdir` | `results` | Output directory |
+| `--max_cpus` / `--max_memory` / `--max_time` | `8` / `16.GB` / `48.h` | Resource ceilings |
+
+## Outputs (`results/`)
+
+```
+results/
+├── fastq/         raw FASTQ
+├── fastqc/        FastQC reports
+├── trimmed/       trimmed FASTQ
+├── reference/     HISAT2 index
+├── aligned/       alignment logs
+├── bam/           sorted, indexed BAMs
+├── counts/        featureCounts matrix + summary
+├── deseq2/        deseq2_results.csv + PCA / volcano / dispersion / top-gene PDFs
+└── pipeline_info/ execution report, timeline, trace, DAG
+```
+
+## Continuous integration
+
+`.github/workflows/ci.yml` runs on every push and pull request:
+
+- **Stub run** — executes the *entire* workflow with `-profile test -stub-run`
+  on multiple Nextflow versions. This validates the DAG and all channel wiring
+  in seconds without downloading any genomes or reads.
+- **Lint** — resolves the configuration and compiles all Nextflow scripts.
+
+Because the human genome index build and alignment are far too heavy for a
+CI runner, CI verifies correctness of the pipeline *structure* via stub runs.
+Real data runs are meant to be executed on a workstation/HPC with a container
+or Conda backend.
+
+## Local dry run
+
+You can validate the workflow the same way CI does, without any data:
 
 ```bash
-./scripts/01_prefetch_fastq_fastqc.sh
-./scripts/02_trimmomatic.sh
-./scripts/03_download_ref_build_index.sh
-./scripts/04_align.sh
-./scripts/05_samtools_sort.sh
-./scripts/06_featurecounts.sh
-```
-3. Run your nano file on your terminal
-```bash 
- run_deseq_final.R
+nextflow run . -profile test -stub-run
 ```
 
-Notes:
-- Scripts are intended as examples/workflow steps; adapt file paths, parameters, and tool choices to your data and cluster/environment.
-- Check each script for configurable variables (input lists, threads, paths) before running.
-- Graphs generated using DESeq include PCA and volcano plots. Based on current (2026) best practices, dispersion plots are now preferred.
-- For publication-quality visualization, a top-gene expression boxplot can be generated using ggpubr. The gene with the lowest adjusted p-value (padj) is taken for analysis; eg: H2AC18 in this miniproject.
-- Use Enrich and David for understanding gene expression data from the samples filtered in DESeq_filtered.csv 
 ---
-Created January 2026
+*Originally a set of shell scripts (Jan 2026); automated with Nextflow + GitHub Actions.*
